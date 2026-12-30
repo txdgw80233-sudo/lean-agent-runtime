@@ -1,0 +1,23 @@
+{
+  "name": "lean-agent-runtime",
+  "version": "0.1.0",
+  "description": "Token-minimal, cache-aware multi-tool agent runtime for DeepSeek & OpenCode (Claude / Multi-vendor)",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "demo": "tsx examples/benchmark-comparison.ts",
+    "live": "tsx examples/live-cli.ts",
+    "web": "tsx src/server/web-server.ts",
+    "test": "tsx tests/runtime.test.ts"
+  },
+  "dependencies": {
+    "quickjs-emscripten": "^0.31.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  }
+}

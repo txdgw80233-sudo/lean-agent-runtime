@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lean Agent Runtime · 省流透视控制台</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand-group">
+        <button class="btn btn-ghost btn-sm sidebar-toggle-btn" id="toggleSidebarBtn" type="button" title="展开/收起历史会话侧边栏">☰</button>
+        <div class="brand-logo">⚡</div>
+        <div>
+          <div class="brand-title">
+            Lean Agent Runtime
+            <span class="arch-pill">Frozen Prefix · 983 tok</span>
+            <span class="arch-pill cyan">QuickJS + 5 Meta-Tools</span>
+          </div>
+          <div class="brand-subtitle" id="activeDriverLabel">加载运行时状态中...</div>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="provider-select-wrap">
+          <label for="providerSelect">推理渠道</label>
+          <select id="providerSelect">
+            <option value="demo">🧪 免 Key 体验沙盘</option>
+            <option value="deepseek">🐋 DeepSeek 官方 API</option>
+            <option value="opencode-claude">🟣 OpenCode · Claude</option>
+            <option value="opencode-other">🌐 OpenCode · 其他厂商</option>
+          </select>
+        </div>
+
+        <div class="provider-select-wrap model-topbar-wrap" id="topbarModelWrap">
+          <label for="topbarModelSelect">模型</label>
+          <select id="topbarModelSelect" title="选择当前渠道下的模型"></select>
+          <button
+            class="icon-refresh-btn hidden"
+            id="topbarRefreshModelsBtn"
+            type="button"
+            title="从 API 重新拉取模型列表"
+          >
+            ↻
+          </button>
+        </div>
+
+        <div class="provider-select-wrap" id="topbarThinkingWrap" title="切换首轮思考策略（控制思维链 Token 消耗）">
+          <label for="topbarThinkingSelect">思考</label>
+          <select id="topbarThinkingSelect">
+            <option value="turbo">⚡ Turbo (关思考·极速)</option>
+            <option value="balanced" selected>⚖️ Balanced (开思考·32K)</option>
+            <option value="deep">🧠 Deep (满血·多步)</option>
+          </select>
+        </div>
+
+        <div class="provider-select-wrap" id="topbarContextWrap" title="选择上下文窗口上限并实时查看占用比例">
+          <label for="topbarContextSelect">窗口</label>
+          <select id="topbarContextSelect">
+            <option value="16384">16K</option>
+            <option value="32768">32K</option>
+            <option value="65536">64K</option>
+            <option value="131072" selected>128K</option>
+            <option value="200000">200K</option>
+            <option value="262144">256K</option>
+            <option value="1048576">1M</option>
+          </select>
+          <span class="ctx-mini-pct" id="topbarCtxPct">0.6%</span>
+        </div>
+
+        <div class="session-cost-pill" id="topbarCostPill" title="当前对话累计总 Token 与总花费">
+          <span class="cost-pill-label">对话总计</span>
+          <strong id="topbarTotalTokens">0 tok</strong>
+          <span class="cost-sep">·</span>
+          <strong class="cost-money" id="topbarTotalMoney">¥0.0000</strong>
+          <button
+            class="currency-toggle-btn"
+            id="currencyToggleBtn"
+            type="button"
+            title="切换主显示币种 (人民币 ¥ / 美元 $)"
+          >
+            ¥ / $
+          </button>
+        </div>
+
+        <button class="btn btn-secondary" id="openMcpModalBtn" type="button" title="管理零膨胀 MCP 服务连接">
+          🔌 MCP <span class="tab-count" id="topbarMcpCountBadge">0</span>
+        </button>
+        <button class="btn btn-secondary" id="toggleConfigBtn" type="button">
+          ⚙️ API 与策略
+        </button>
+        <button class="btn btn-ghost" id="resetSessionBtn" type="button">
+          ↺ 重置
+        </button>
+      </div>
+    </header>
+
+    <!-- Collapsible API & Policy Config Drawer -->
+    <section class="config-drawer hidden" id="configDrawer">
+      <div class="config-grid">
+        <div class="form-field" id="apiKeyField">
+          <label for="apiKeyInput">
+            API Key
+            <span class="env-badge hidden" id="envKeyBadge">已检测到服务端环境变量</span>
+          </label>
+          <input
+            type="password"
+            id="apiKeyInput"
+            placeholder="仅保存在本地浏览器 localStorage（若服务端已配环境变量可留空）"
+            autocomplete="off"
+          />
+        </div>
+
+        <div class="form-field" id="baseUrlField">
+          <label for="baseUrlInput">Base URL</label>
+          <input
+            type="text"
+            id="baseUrlInput"
+            placeholder="https://api.deepseek.com/v1"
+          />
+        </div>
+
+        <div class="form-field" id="modelField">
+          <label for="drawerModelSelect">
+            <span>
+              选择模型
+              <span class="model-fetch-status" id="modelFetchStatus">输入 API Key 后自动拉取</span>
+            </span>
+            <button class="btn-link" id="fetchModelsBtn" type="button">
+              ↻ 立即拉取列表
+            </button>
+          </label>
+          <select id="drawerModelSelect"></select>
+          <input
+            type="text"
+            id="customModelInput"
+            class="hidden"
+            placeholder="输入自定义 Model ID，例如 deepseek-chat 或 claude-sonnet-4-5"
+          />
+        </div>
+
+        <div class="form-field hidden" id="protocolField">
+          <label for="protocolSelect">OpenCode 原生协议端点</label>
+          <select id="protocolSelect">
+            <option value="chat-completions">/chat/completions (通用/开源/Gemini)</option>
+            <option value="responses">/responses (GPT-5 / Codex / o系列)</option>
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label for="drawerContextSelect">上下文窗口上限 (联动自动折叠水线)</label>
+          <select id="drawerContextSelect">
+            <option value="16384">16K (16,384 tok · 极致紧凑)</option>
+            <option value="32768">32K (32,768 tok · 高速省流)</option>
+            <option value="65536">64K (65,536 tok · 均衡)</option>
+            <option value="131072" selected>128K (131,072 tok · DeepSeek 标准)</option>
+            <option value="200000">200K (200,000 tok · Claude 标准)</option>
+            <option value="262144">256K (262,144 tok)</option>
+            <option value="1048576">1M (1,048,576 tok · 超长窗口)</option>
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label for="synthesisEffortSelect">汇总步思考档位 (Adaptive Effort)</label>
+          <select id="synthesisEffortSelect">
+            <option value="off">off — 拿到确定性结果后零思考极速汇总 (推荐)</option>
+            <option value="low">low — 最低思考预算 (1024 budget)</option>
+            <option value="high">high — 全程深度思考 (对照测试用)</option>
+          </select>
+        </div>
+
+        <div class="form-field checkbox-field">
+          <div style="display:flex;flex-direction:column;gap:5px">
+            <label class="checkbox-label">
+              <input type="checkbox" id="writeAndStopCheck" checked />
+              <span>启用「写完即止」跳过多余复述轮次 (省 ~30K 输入)</span>
+            </label>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <label class="checkbox-label">
+                <input type="checkbox" id="visualSelfCheckToggle" />
+                <span>启用可选视觉自检 (用完即弃旧图)</span>
+              </label>
+              <select id="visualCheckMaxRoundsSelect" style="width:auto;padding:2px 6px;font-size:11px" title="视觉自检最大修复轮次上限">
+                <option value="1" selected>最多 1 轮</option>
+                <option value="2">最多 2 轮</option>
+              </select>
+            </div>
+            <label class="checkbox-label">
+              <input type="checkbox" id="interceptCriticalCheck" checked />
+              <span>启用 <code>[critical]</code> 高危写操作挂起审批</span>
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="offPeakCheck" checked />
+              <span>自动应用 DeepSeek 北京时间空闲时段 5 折计费</span>
+            </label>
+          </div>
+          <button class="btn btn-primary btn-sm" id="saveConfigBtn" type="button">
+            保存并应用配置
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main 3-Column Workbench (History Sidebar + Chat + Inspector) -->
+    <main class="workbench with-sidebar" id="workbench">
+      <!-- Left: Persisted Session History Sidebar -->
+      <aside class="history-sidebar" id="historySidebar">
+        <div class="sidebar-top">
+          <button class="btn btn-primary btn-sm full-width" id="newChatBtn" type="button">
+            + 新建对话
+          </button>
+        </div>
+        <div class="sidebar-section-label">历史会话 (本地持久化)</div>
+        <div class="session-history-list" id="sessionHistoryList">
+          <div class="empty-hint" style="padding:12px 6px;font-size:11px">暂无已保存会话</div>
+        </div>
+      </aside>
+
+      <!-- Center: Streaming Execution Timeline & Chat -->
+      <section class="chat-pane">
+        <!-- Quick Preset Scenarios -->
+        <div class="scenario-bar">
+          <span class="scenario-label">一键实测场景：</span>
+          <button
+            class="scenario-chip"
+            data-prompt="查一下 2026-12-26 所有退款异常订单，筛选金额 >= 1000 元的订单，核对它们在支付网关是否支持自动重试以及客户是否为 VIP，把满足条件的汇总发到飞书群 vip-refund-warroom"
+            type="button"
+          >
+            ⚡ 1. 跨 3 系统并发核账 + 推飞书 (QuickJS 55 并发 RPC)
+          </button>
+          <button
+            class="scenario-chip"
+            data-prompt="顺便统计一下 2026-12-26 金额低于 1000 元的退款异常单有多少笔、总金额多少？"
+            type="button"
+          >
+            🔁 2. 二轮追问 (验证尾部 CoT 剥离与前缀缓存命中)
+          </button>
+          <button
+            class="scenario-chip"
+            data-prompt="拉取 2026-12-26 全部退款异常单原始明细存入句柄，再用 query_handle 过滤查看 BANK_REJECTED 的前 5 条记录"
+            type="button"
+          >
+            📦 3. 大数据转 $h_1 句柄 + 零膨胀切片
+          </button>
+          <button
+            class="scenario-chip warn"
+            data-prompt="直接对订单 ORD-20261226-123 和 ORD-20261226-135 执行财务批量打款退款"
+            type="button"
+          >
+            🛡️ 4. 高危财务打款 (挂起审批)
+          </button>
+          <button
+            class="scenario-chip"
+            data-prompt="帮我做一个可交互的 HMCL (Hello Minecraft! Launcher) Web 启动器产物，支持版本选择、内存滑块与启动日志模拟"
+            type="button"
+          >
+            ⛏️ 5. HMCL 启动器
+          </button>
+          <button
+            class="scenario-chip accent"
+            data-prompt="使用并行子 Agent (spawn_subagents) 同时构建多模块 Neon 监控看板项目（index.html + styles.css + app.js）"
+            type="button"
+          >
+            🚀 6. 3 路并行构建多模块项目 (省草稿 + 提速)
+          </button>
+          <button
+            class="scenario-chip"
+            data-prompt="先用 workspace.outline 查看 hmcl-launcher/index.html 的大纲行号，再用 workspace.multiEdit 局部微调加上 PRO 徽章和 FPS 优化按钮"
+            type="button"
+          >
+            ✂️ 7. 大纲定位 + 原子补丁热改 (省 85%)
+          </button>
+        </div>
+
+        <!-- Conversation & Live SSE Stream Feed -->
+        <div class="timeline-feed" id="timelineFeed">
+          <div class="welcome-card" id="welcomeCard">
+            <h3>精简多工具 Agent 工作流实时透视面板</h3>
+            <p>
+              当前已注册 <strong>35+ 个工具与真实工作区文件引擎</strong>，顶层前缀永远冻结为
+              <strong>5 个元工具（仅 983 tokens）</strong>。点击上方任一场景或输入指令，即可实时观察：
+            </p>
+            <div class="welcome-grid">
+              <div class="welcome-item">
+                <span class="dot emerald"></span>
+                <div>
+                  <strong>Turn-0 本地 BM25 投机路由 (&lt;1ms)</strong>
+                  <span>自动匹配 Top-6 紧凑 TS 函数签名追加到当轮消息尾部，零破除 KV Cache</span>
+                </div>
+              </div>
+              <div class="welcome-item">
+                <span class="dot cyan"></span>
+                <div>
+                  <strong>QuickJS WASM 微沙盒并发编排</strong>
+                  <span>几十千字节中间 JSON 在沙盒内存消化，0 Token 污染大模型上下文</span>
+                </div>
+              </div>
+              <div class="welcome-item">
+                <span class="dot violet"></span>
+                <div>
+                  <strong>Adaptive Effort + 尾部 CoT 即时剥离</strong>
+                  <span>规划步开深度思考、汇总步自动关思考；完结瞬间剥离废旧 CoT 固化精简前缀</span>
+                </div>
+              </div>
+              <div class="welcome-item">
+                <span class="dot amber"></span>
+                <div>
+                  <strong>HandleStore ($h_N) + 高危副作用拦截</strong>
+                  <span>超大返回无损指针化；<code>[critical]</code> 资金/群发操作自动暂停待人工确认</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Composer -->
+        <form class="composer" id="chatForm">
+          <textarea
+            id="promptInput"
+            rows="2"
+            placeholder="输入多工具业务指令（Enter 发送，Shift+Enter 换行）..."
+          ></textarea>
+          <button class="btn btn-primary send-btn" id="sendBtn" type="submit">
+            发送执行
+          </button>
+        </form>
+      </section>
+
+      <!-- Right: Token, Price, Cache & Wire X-Ray Inspector -->
+      <aside class="inspector-pane">
+        <!-- Live Context Window Selector & 4-Segment Occupancy Bar -->
+        <div class="context-meter-card">
+          <div class="ctx-meter-top">
+            <div class="ctx-title-group">
+              <span class="ctx-title">🧠 当前上下文窗口占用</span>
+              <select id="panelContextSelect" class="ctx-inline-select" title="切换上下文窗口容量">
+                <option value="16384">16K 窗口</option>
+                <option value="32768">32K 窗口</option>
+                <option value="65536">64K 窗口</option>
+                <option value="131072" selected>128K 窗口</option>
+                <option value="200000">200K 窗口</option>
+                <option value="262144">256K 窗口</option>
+                <option value="1048576">1M 窗口</option>
+              </select>
+            </div>
+            <div class="ctx-readout">
+              <strong id="ctxOccupancyText">753 / 131,072 tok</strong>
+              <span class="ctx-pct-badge" id="ctxOccupancyPctBadge">0.57%</span>
+            </div>
+          </div>
+
+          <!-- Stacked Window Track with Auto-Fold Watermark Marker -->
+          <div class="ctx-bar-track" id="ctxBarTrack">
+            <div class="ctx-seg seg-prefix" id="ctxSegPrefix" style="width: 0.57%" title="固定冻结前缀"></div>
+            <div class="ctx-seg seg-user" id="ctxSegUser" style="width: 0%" title="用户指令与尾部工具签名"></div>
+            <div class="ctx-seg seg-assistant" id="ctxSegAssistant" style="width: 0%" title="模型回复与动作 (已剥离完结 CoT)"></div>
+            <div class="ctx-seg seg-tool" id="ctxSegTool" style="width: 0%" title="活跃工具返回观测"></div>
+            <div class="ctx-watermark-tick" id="ctxWatermarkTick" style="left: 18.3%" title="陈旧观测自动折叠水线"></div>
+          </div>
+
+          <div class="ctx-legend-row">
+            <span class="ctx-leg"><i class="leg-dot prefix"></i>前缀 <b id="legPrefixTok">753</b></span>
+            <span class="ctx-leg"><i class="leg-dot user"></i>指令/签名 <b id="legUserTok">0</b></span>
+            <span class="ctx-leg"><i class="leg-dot assistant"></i>回复 <b id="legAssistantTok">0</b></span>
+            <span class="ctx-leg"><i class="leg-dot tool"></i>观测 <b id="legToolTok">0</b></span>
+            <span class="ctx-meta-right" id="ctxMetaRight">峰值 753 · 剩余 130,319 · 折叠水线 24,000</span>
+          </div>
+        </div>
+
+        <!-- Dual Billing Hero Cards: Session Total vs Latest Single Task -->
+        <div class="billing-hero-grid">
+          <!-- Card 1: Conversation Total Consumption -->
+          <div class="kpi-card highlight">
+            <div class="kpi-header">
+              <span>💬 对话累计总消耗 (<span id="sessionTaskCountLabel">0 个任务</span>)</span>
+              <span class="kpi-tag emerald" id="costSaveBadge">省 --</span>
+            </div>
+            <div class="billing-dual-main">
+              <div>
+                <div class="kpi-value emerald-text" id="sessionTotalMoney">¥0.0000</div>
+                <div class="billing-sub-money" id="sessionSubMoney">≈ $0.00000</div>
+              </div>
+              <div class="billing-token-right">
+                <div class="billing-token-big" id="sessionTotalTokens">0 tok</div>
+                <div class="billing-sub-money" id="tradCostCompareText">传统预估: ¥0.0000</div>
+              </div>
+            </div>
+            <div class="kpi-compare" id="sessionTokenSplitText">
+              输入 0 (缓存 0) · 输出 0 (思考 0)
+            </div>
+            <div class="compare-bar-track">
+              <div class="compare-bar-fill" id="costRatioBar" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <!-- Card 2: Single (Latest) Task Consumption -->
+          <div class="kpi-card latest-task-card">
+            <div class="kpi-header">
+              <span id="latestTaskTitle">🎯 单个任务消耗 (最近任务)</span>
+              <span class="kpi-tag cyan" id="latestTaskSaveBadge">--</span>
+            </div>
+            <div class="billing-dual-main">
+              <div>
+                <div class="kpi-value cyan-text" id="latestTaskMoney">¥0.0000</div>
+                <div class="billing-sub-money" id="latestTaskSubMoney">≈ $0.00000</div>
+              </div>
+              <div class="billing-token-right">
+                <div class="billing-token-big" id="latestTaskTokens">0 tok</div>
+                <div class="billing-sub-money" id="latestTaskStepsText">0 步 · 0ms</div>
+              </div>
+            </div>
+            <div class="kpi-compare" id="latestTaskTokenSplitText">
+              输入 0 (缓存 0) · 输出 0 (思考 0)
+            </div>
+            <div class="compare-bar-track">
+              <div class="compare-bar-fill cyan" id="cacheHitBar" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Compact Technical Efficiency & Rate Strip -->
+        <div class="efficiency-strip">
+          <div class="eff-item">
+            <span>KV 缓存命中</span>
+            <strong id="cacheHitValue">0%</strong>
+          </div>
+          <div class="eff-item">
+            <span>沙盒隔离</span>
+            <strong id="sandboxBytesValue">0.0 KB</strong>
+          </div>
+          <div class="eff-item">
+            <span>剥离 CoT</span>
+            <strong id="strippedCotValue">0 tok</strong>
+          </div>
+          <div class="eff-item" title="并行子 Agent 隔离丢弃的草稿 Token 与并发提速毫秒数">
+            <span>并行丢弃</span>
+            <strong id="subagentDiscardValue">0 tok</strong>
+          </div>
+        </div>
+        <div class="rate-card-banner" id="activeRateBanner">
+          计费单价加载中...
+        </div>
+
+        <!-- Inspector Tabs -->
+        <div class="inspector-tabs">
+          <button class="tab-btn active" data-tab="billingTab" type="button">
+            账单 <span class="tab-count" id="taskBillCountBadge">0</span>
+          </button>
+          <button class="tab-btn" data-tab="artifactsTab" type="button">
+            产物库 <span class="tab-count" id="artifactCountBadge">0</span>
+          </button>
+          <button class="tab-btn" data-tab="eventsTab" type="button">
+            事件流
+          </button>
+          <button class="tab-btn" data-tab="handlesTab" type="button">
+            句柄 <span class="tab-count" id="handleCountBadge">0</span>
+          </button>
+          <button class="tab-btn" data-tab="wireTab" type="button">
+            透视
+          </button>
+          <button class="tab-btn" data-tab="catalogTab" type="button">
+            工具库
+          </button>
+        </div>
+
+        <!-- Tab 0: Per-Task & Session Total Billing Ledger -->
+        <div class="tab-panel active" id="billingTab">
+          <div class="panel-toolbar">
+            <span>每个任务的 Token 明细与实际花费账单</span>
+            <span id="billingCurrencyHint">主币种: 人民币 (¥)</span>
+          </div>
+          <div class="billing-ledger-list" id="billingLedgerList">
+            <div class="empty-hint">发送任意任务后，此处将逐笔记录每个单任务的输入/缓存/输出/思考 Token 量与真实价格花费。</div>
+          </div>
+        </div>
+
+        <!-- Tab 0b: Generated Workspace Artifacts -->
+        <div class="tab-panel" id="artifactsTab">
+          <div class="panel-toolbar">
+            <span id="workspaceRootHint" title="产物本地存放目录" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">目录: workspace/</span>
+            <button type="button" class="btn-link" id="openWorkspaceDirBtn" style="flex-shrink:0">📂 打开目录</button>
+          </div>
+          <div class="artifact-list" id="artifactList">
+            <div class="empty-hint">让模型「做一个网页 / HMCL 启动器 / 脚本」后，通过 workspace.writeFile 生成的真实本地文件将显示在此处，支持直接在线预览与下载。</div>
+          </div>
+        </div>
+
+        <!-- Tab 1: Real-time SSE Event Log -->
+        <div class="tab-panel" id="eventsTab">
+          <div class="panel-toolbar">
+            <span>底层 Append-Only 运行时事件账本</span>
+            <button class="btn-link" id="clearEventLogBtn" type="button">清空视图</button>
+          </div>
+          <div class="event-log-list" id="eventLogList">
+            <div class="empty-hint">等待执行任务，所有 SSE 增量与沙盒 RPC 将在此毫秒级展示...</div>
+          </div>
+        </div>
+
+        <!-- Tab 2: HandleStore ($h_N) Explorer -->
+        <div class="tab-panel" id="handlesTab">
+          <div class="panel-toolbar">
+            <span>HandleStore 无损卸载仓库</span>
+          </div>
+          <div class="handle-list" id="handleList">
+            <div class="empty-hint">当单次工具返回超过 1,100 tokens 时会自动转为 $h_N 指针存入此处。</div>
+          </div>
+          <div class="handle-preview-box hidden" id="handlePreviewBox">
+            <div class="handle-preview-header">
+              <strong id="activeHandleTitle">$h_1</strong>
+              <input
+                type="text"
+                id="handleGrepInput"
+                placeholder="输入关键词实时过滤句柄原始数据..."
+              />
+            </div>
+            <pre class="code-view" id="handleDataPre"></pre>
+          </div>
+        </div>
+
+        <!-- Tab 3: Actual LLM Projected Wire View -->
+        <div class="tab-panel" id="wireTab">
+          <div class="panel-toolbar">
+            <span>发往商业 API 的真实投影视图 (<code>projectToLlmMessages</code>)</span>
+          </div>
+          <div class="wire-inspector" id="wireInspector">
+            <div class="empty-hint">发送对话后可在此验证：顶层仅 4 个冻结元工具、且已完成轮次的思维链已被彻底剥离。</div>
+          </div>
+        </div>
+
+        <!-- Tab 4: 35 Registered Business Tools Catalog -->
+        <div class="tab-panel" id="catalogTab">
+          <div class="panel-toolbar">
+            <input
+              type="text"
+              id="catalogFilterInput"
+              class="full-search"
+              placeholder="搜索 35 个注册业务工具 / TS 紧凑签名..."
+            />
+          </div>
+          <div class="catalog-list" id="catalogList"></div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- MCP Zero-Bloat Bridge Manager Modal -->
+    <div class="artifact-modal-backdrop hidden" id="mcpModal">
+      <div class="artifact-modal-window mcp-modal-window">
+        <div class="artifact-modal-header">
+          <div class="artifact-modal-title-wrap">
+            <strong>🔌 MCP 零膨胀桥接管理器</strong>
+            <span class="arch-pill">顶层前缀增量: +0 tok</span>
+          </div>
+          <div class="artifact-modal-actions">
+            <button type="button" class="btn btn-sm btn-secondary" id="connectSampleMcpBtn">🧪 一键接入示例 MCP</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="closeMcpModalBtn">✕ 关闭</button>
+          </div>
+        </div>
+        <div class="mcp-modal-body">
+          <div class="mcp-stats-row">
+            <div class="eff-item"><span>已挂载 MCP 工具</span><strong id="mcpTotalTools">0</strong></div>
+            <div class="eff-item"><span>原始 JSON Schema</span><strong id="mcpRawSchemaTok">0 tok</strong></div>
+            <div class="eff-item"><span>紧凑 TS 签名体积</span><strong id="mcpCompactSigTok">0 tok</strong></div>
+            <div class="eff-item"><span>顶层前缀增加</span><strong style="color:var(--emerald)">0 tok</strong></div>
+          </div>
+
+          <div class="mcp-server-list" id="mcpServerList">
+            <div class="empty-hint" style="padding:12px">尚未接入外部 MCP Server。点击右上角「🧪 一键接入示例 MCP」体验 stdio 桥接，或在下方粘贴标准 <code>mcpServers</code> JSON。</div>
+          </div>
+
+          <div class="mcp-editor-box">
+            <div class="panel-toolbar" style="padding:6px 0;border:none">
+              <span>标准 <code>mcpServers</code> JSON 配置（兼容 Claude Desktop / Cursor 格式，自动持久化到 <code>.data/mcp-servers.json</code>）</span>
+              <span id="mcpSaveFeedback" style="font-size:11px;color:var(--emerald)"></span>
+            </div>
+            <textarea
+              id="mcpConfigTextarea"
+              class="mcp-json-textarea"
+              rows="8"
+              placeholder='{&#10;  "mcpServers": {&#10;    "my_stdio": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-everything"] },&#10;    "my_http": { "url": "https://example.com/mcp", "headers": { "Authorization": "Bearer xxx" } }&#10;  }&#10;}'
+            ></textarea>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px">
+              <button type="button" class="btn btn-primary btn-sm" id="applyMcpConfigBtn">✓ 保存并热连接所有 MCP</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Built-in Artifact Live Preview & Source Modal -->
+    <div class="artifact-modal-backdrop hidden" id="artifactModal">
+      <div class="artifact-modal-window">
+        <div class="artifact-modal-header">
+          <div class="artifact-modal-title-wrap">
+            <strong id="modalArtifactTitle">workspace/index.html</strong>
+            <span class="live-reload-pill" id="modalLiveReloadBadge">⚡ Live Reload 监听中</span>
+            <div class="modal-mode-tabs">
+              <button type="button" class="btn btn-sm btn-secondary" id="modalViewPreviewBtn">👁️ 交互预览</button>
+              <button type="button" class="btn btn-sm btn-ghost" id="modalViewSourceBtn">{ } 查看源码</button>
+            </div>
+          </div>
+          <div class="artifact-modal-actions">
+            <button type="button" class="btn btn-sm btn-secondary" id="modalRevealBtn">📂 打开位置</button>
+            <a class="btn btn-sm btn-secondary" id="modalOpenNewTabLink" href="#" target="_blank" rel="noopener">↗ 新标签页打开</a>
+            <a class="btn btn-sm btn-secondary" id="modalDownloadLink" href="#" download>⬇ 下载文件</a>
+            <button type="button" class="btn btn-sm btn-ghost" id="closeArtifactModalBtn">✕ 关闭</button>
+          </div>
+        </div>
+        <div class="artifact-modal-body">
+          <iframe id="modalPreviewIframe" class="artifact-iframe" sandbox="allow-scripts allow-forms allow-modals allow-same-origin"></iframe>
+          <pre id="modalSourcePre" class="artifact-source-pre hidden"></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

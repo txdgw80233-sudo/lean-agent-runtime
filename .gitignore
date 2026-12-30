@@ -1,0 +1,23 @@
+# Dependencies & build
+node_modules/
+dist/
+
+# Local runtime state, persisted sessions, screenshots & generated artifacts
+.data/
+workspace/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Logs & temp files
+*.log
+_tmp_*.ts
+_tmp_*.js
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
